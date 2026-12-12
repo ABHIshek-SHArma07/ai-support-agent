@@ -7,6 +7,9 @@ product questions, and hands real problems to a human.
 repo skeleton. The README will be updated as features land, and any claim below
 is a target, not a result.
 
+Design decisions (identity, policy versioning, tool boundaries) and the eval
+spec: [docs/DESIGN.md](docs/DESIGN.md).
+
 ## What it does
 
 - Answers questions about orders, company policies and products.
