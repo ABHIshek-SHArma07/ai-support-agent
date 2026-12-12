@@ -1,0 +1,22 @@
+[project]
+name = "support-agent"
+version = "0.1.0"
+description = "Tool-using AI customer support assistant with date-aware policy RAG."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "langchain>=0.3",
+    "langchain-groq>=0.2",
+    "langchain-chroma>=0.2",
+    "chromadb>=0.5",
+    "fastembed>=0.4",
+    "streamlit>=1.40",
+    "python-dotenv>=1.0",
+    "pydantic>=2.9",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
