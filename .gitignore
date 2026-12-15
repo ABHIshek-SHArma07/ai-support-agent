@@ -15,6 +15,7 @@ __pycache__/
 chroma_db/
 .chroma/
 data/index/
+data/chroma/
 
 # Tooling
 .pytest_cache/
