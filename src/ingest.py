@@ -24,7 +24,7 @@ EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
 OPEN_END = 99991231  # 9999-12-31; Chroma metadata cannot store None
 
 
-def _date_int(iso: str) -> int:
+def date_int(iso: str) -> int:
     """'2026-11-30' -> 20261130, so Chroma range filters work on dates."""
     return int(iso.replace("-", ""))
 
@@ -55,8 +55,8 @@ def to_document(clause: Clause) -> Document:
             "version": clause.version,
             "clause_id": clause.clause_id,
             "title": clause.title,
-            "effective_from": _date_int(clause.effective_from),
-            "effective_to": _date_int(clause.effective_to) if clause.effective_to else OPEN_END,
+            "effective_from": date_int(clause.effective_from),
+            "effective_to": date_int(clause.effective_to) if clause.effective_to else OPEN_END,
         },
     )
 
