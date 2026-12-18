@@ -11,6 +11,9 @@ Run directly for a demo::
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import secrets
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -20,6 +23,10 @@ from typing import Iterator
 ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "support.db"
 SEED_PATH = ROOT / "data" / "seed.sql"
+
+# scrypt parameters for demo password hashes stored in seed.sql.
+SCRYPT_N, SCRYPT_R, SCRYPT_P = 2**14, 8, 1
+_DUMMY_HASH = "scrypt$" + "00" * 16 + "$" + "00" * 32
 
 
 def init_db(reset: bool = False) -> None:
@@ -57,6 +64,72 @@ def _clean_order_id(order_id: str) -> str:
     return order_id.strip().lstrip("#").strip()
 
 
+def hash_password(password: str) -> str:
+    """Return ``scrypt$<salt hex>$<hash hex>`` for storing in the DB."""
+    salt = secrets.token_bytes(16)
+    digest = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=SCRYPT_N,
+        r=SCRYPT_R,
+        p=SCRYPT_P,
+        dklen=32,
+    )
+    return f"scrypt${salt.hex()}${digest.hex()}"
+
+
+def verify_password(password: str, stored: str) -> bool:
+    """Constant-time check of ``password`` against a stored hash."""
+    try:
+        scheme, salt_hex, hash_hex = stored.split("$")
+        if scheme != "scrypt":
+            return False
+        salt = bytes.fromhex(salt_hex)
+        expected = bytes.fromhex(hash_hex)
+    except ValueError:
+        return False
+    actual = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=SCRYPT_N,
+        r=SCRYPT_R,
+        p=SCRYPT_P,
+        dklen=len(expected),
+    )
+    return hmac.compare_digest(actual, expected)
+
+
+def authenticate(email: str, password: str) -> dict | None:
+    """Return ``{'id', 'name', 'email'}`` iff the credentials match, else None.
+
+    Unknown email and wrong password both return None and do the same
+    scrypt work, so the response does not reveal which part was wrong.
+    """
+    if not email.strip() or not password:
+        return None
+    with _open() as con:
+        row = con.execute(
+            "SELECT id, name, email, password_hash FROM customers "
+            "WHERE lower(email) = ?",
+            (email.strip().casefold(),),
+        ).fetchone()
+    stored = row["password_hash"] if row is not None else _DUMMY_HASH
+    if not verify_password(password, stored) or row is None:
+        return None
+    return {"id": row["id"], "name": row["name"], "email": row["email"]}
+
+
+def _item_dict(item: sqlite3.Row) -> dict:
+    return {
+        "sku": item["sku"],
+        "name": item["name"],
+        "qty": item["qty"],
+        "unit_price_inr": item["unit_paise"] / 100,
+        "on_sale": bool(item["is_sale"]),
+        "final_sale": bool(item["is_final_sale"]),
+    }
+
+
 def get_order(order_id: str, customer_id: str) -> dict | None:
     """One order belonging to ``customer_id``, with its items. None otherwise."""
     oid = _clean_order_id(order_id)
@@ -91,18 +164,53 @@ def get_order(order_id: str, customer_id: str) -> dict | None:
         "carrier": row["carrier"],
         "tracking_no": row["tracking_no"],
         "total_inr": row["total_paise"] / 100,
-        "items": [
-            {
-                "sku": item["sku"],
-                "name": item["name"],
-                "qty": item["qty"],
-                "unit_price_inr": item["unit_paise"] / 100,
-                "on_sale": bool(item["is_sale"]),
-                "final_sale": bool(item["is_final_sale"]),
-            }
-            for item in items
-        ],
+        "items": [_item_dict(item) for item in items],
     }
+
+
+def list_orders(customer_id: str) -> list[dict]:
+    """All orders belonging to ``customer_id``, with items, ordered by id."""
+    with _open() as con:
+        order_rows = con.execute(
+            """
+            SELECT id, status, placed_at, shipped_at, delivered_at,
+                   carrier, tracking_no, total_paise
+            FROM orders
+            WHERE customer_id = ?
+            ORDER BY id
+            """,
+            (customer_id,),
+        ).fetchall()
+        item_rows = con.execute(
+            """
+            SELECT i.order_id, i.sku, i.name, i.qty, i.unit_paise,
+                   i.is_sale, i.is_final_sale
+            FROM order_items AS i
+            JOIN orders AS o ON o.id = i.order_id
+            WHERE o.customer_id = ?
+            ORDER BY i.order_id, i.sku
+            """,
+            (customer_id,),
+        ).fetchall()
+
+    items_by_order: dict[str, list[dict]] = {}
+    for item in item_rows:
+        items_by_order.setdefault(item["order_id"], []).append(_item_dict(item))
+
+    return [
+        {
+            "order_id": row["id"],
+            "status": row["status"],
+            "placed_at": row["placed_at"],
+            "shipped_at": row["shipped_at"],
+            "delivered_at": row["delivered_at"],
+            "carrier": row["carrier"],
+            "tracking_no": row["tracking_no"],
+            "total_inr": row["total_paise"] / 100,
+            "items": items_by_order.get(row["id"], []),
+        }
+        for row in order_rows
+    ]
 
 
 def create_ticket(
@@ -159,6 +267,16 @@ def main() -> None:
     with _open() as con:
         orders = con.execute("SELECT COUNT(*) FROM orders").fetchone()[0]
     print(f"db: {DB_PATH}  ({orders} orders, tickets reset)")
+
+    print("\nauthenticate('asha@example.com', 'asha1234') ->", authenticate("asha@example.com", "asha1234"))
+    print("  wrong password ->", authenticate("asha@example.com", "wrong"))
+    print("  unknown email  ->", authenticate("nobody@example.com", "x"))
+
+    ravi_orders = list_orders("CUST-002")
+    print(f"\nlist_orders('CUST-002') -> {len(ravi_orders)} orders")
+    for order_summary in ravi_orders:
+        names = ", ".join(item["name"] for item in order_summary["items"])
+        print(f"  #{order_summary['order_id']} {order_summary['status']:10} {names}")
 
     order = get_order("1001", "CUST-001")
     assert order is not None

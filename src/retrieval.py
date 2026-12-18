@@ -11,6 +11,7 @@ Run directly for a demo::
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date
@@ -94,7 +95,32 @@ def search_policy(
     return [_to_clause(doc, score) for doc, score in hits]
 
 
+_PUNCT_MAP = str.maketrans(
+    {
+        "\u2010": "-",  # hyphen
+        "\u2011": "-",  # non-breaking hyphen
+        "\u2012": "-",  # figure dash
+        "\u2013": "-",  # en dash
+        "\u2014": "-",  # em dash
+        "\u2212": "-",  # minus sign
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2026": "...",
+        "\u200b": "",  # zero-width space
+    }
+)
+
+
 def normalize(text: str) -> str:
+    """Case/whitespace/typography-insensitive text for quote matching.
+
+    Models often emit non-breaking hyphens or curly quotes when copying a
+    clause; those are the same characters to a reader, so fold them before
+    the substring check. Words and numbers must still match exactly.
+    """
+    text = unicodedata.normalize("NFKC", text).translate(_PUNCT_MAP)
     return " ".join(text.split()).casefold()
 
 
