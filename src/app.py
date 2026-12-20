@@ -4,8 +4,9 @@ Run from the project root::
 
     uv run --no-sync streamlit run src/app.py
 
-The UI is only presentation: identity, tools, policy dates and the citation
-guardrail all live in ``agent.py`` / ``retrieval.py``.
+The UI is only presentation: login only decides ``customer_id`` for the
+session; identity, tools, policy dates and the citation guardrail all live
+in ``agent.py`` / ``retrieval.py``.
 """
 
 from __future__ import annotations
@@ -16,7 +17,7 @@ import streamlit as st
 from langchain_core.messages import AIMessage, HumanMessage
 
 from agent import AgentResult, Session, new_session, run_agent
-from db import init_db
+from db import authenticate, init_db, list_orders
 
 st.set_page_config(
     page_title="Support assistant",
@@ -24,18 +25,14 @@ st.set_page_config(
     layout="centered",
 )
 
-CUSTOMERS = {
-    "CUST-001": "Asha Verma",
-    "CUST-002": "Ravi Singh",
-}
-DEFAULT_CUSTOMER = "CUST-001"
 MAX_HISTORY_MESSAGES = 10
 
 EXAMPLES = [
-    "Where is my order 1002?",
-    "I got order 1005 delivered on 1 December. Can I still return it?",
-    "Please refund my order 1003.",
+    "What orders do I have?",
+    "Which of my orders has the steel bottle?",
     "What is the return window for sale items?",
+    "How do I claim a warranty?",
+    "Can I cancel an order that hasn't shipped yet?",
 ]
 
 
@@ -47,22 +44,25 @@ def _bootstrap() -> bool:
 
 
 def _reset(customer_id: str) -> None:
-    st.session_state.customer_id = customer_id
     st.session_state.session = new_session(customer_id)
     st.session_state.messages = []
     st.session_state.history = []
 
 
-def _ensure_state() -> None:
-    if "customer_id" not in st.session_state:
-        _reset(DEFAULT_CUSTOMER)
+def _sign_out() -> None:
+    for key in ("customer", "session", "messages", "history", "pending_question"):
+        st.session_state.pop(key, None)
 
 
-def _render_sources(result: AgentResult) -> None:
-    if result.citations:
-        label = "Source" if len(result.citations) == 1 else f"Sources ({len(result.citations)})"
+def _ask_about_order(order_id: str) -> None:
+    st.session_state["pending_question"] = f"Where is my order {order_id}?"
+
+
+def _render_sources(citations: list) -> None:
+    if citations:
+        label = "Source" if len(citations) == 1 else f"Sources ({len(citations)})"
         with st.expander(label, expanded=False):
-            for citation in result.citations:
+            for citation in citations:
                 st.markdown(f"**{citation.clause_id}**")
                 st.caption(f"“{citation.quote}”")
 
@@ -77,7 +77,7 @@ def _render_result(result: AgentResult) -> None:
     elif result.status == "escalated" and result.ticket_id is None:
         st.caption(f"Escalated: {result.reason}")
 
-    _render_sources(result)
+    _render_sources(result.citations)
 
     if result.trace:
         with st.expander("Trace", expanded=False):
@@ -121,40 +121,79 @@ def _answer(question: str) -> None:
 
 
 _bootstrap()
-_ensure_state()
 
+# --- login gate ----------------------------------------------------------
+if "customer" not in st.session_state:
+    st.title("Support assistant")
+    st.caption("Sign in to see your orders and ask about them.")
+
+    with st.form("login"):
+        email = st.text_input("Email", placeholder="you@example.com")
+        password = st.text_input("Password", type="password")
+        submitted = st.form_submit_button("Sign in", use_container_width=True)
+
+    if submitted:
+        customer = authenticate(email, password)
+        if customer is None:
+            st.error("Invalid email or password.")
+        else:
+            st.session_state["customer"] = customer
+            _reset(customer["id"])
+            st.rerun()
+
+    st.divider()
+    st.caption(
+        "Demo accounts: asha@example.com / asha1234 · ravi@example.com / ravi1234"
+    )
+    st.stop()
+
+customer = st.session_state["customer"]
+if "session" not in st.session_state:
+    _reset(customer["id"])
+
+# --- sidebar: identity + customer's orders ------------------------------
 with st.sidebar:
-    st.header("Demo customer")
-    current = st.session_state.customer_id
-    choice = st.selectbox(
-        "Signed in as",
-        options=list(CUSTOMERS),
-        index=list(CUSTOMERS).index(current),
-        format_func=lambda cid: f"{CUSTOMERS[cid]} ({cid})",
-    )
-    if choice != current:
-        _reset(choice)
-        st.rerun()
+    st.subheader("Signed in")
+    st.markdown(f"**{customer['name']}**  \n{customer['email']}")
+    st.button("Sign out", on_click=_sign_out, use_container_width=True)
+    st.divider()
 
-    st.button(
-        "New conversation",
-        on_click=_reset,
-        args=(st.session_state.customer_id,),
-        use_container_width=True,
-    )
+    orders = list_orders(customer["id"])
+    st.subheader(f"Your orders ({len(orders)})")
+    for order_summary in orders:
+        names = ", ".join(item["name"] for item in order_summary["items"])
+        status = order_summary["status"].replace("_", " ")
+        st.markdown(
+            f"**{order_summary['order_id']}** · {status}  \n"
+            f"{names}  \n"
+            f"_{order_summary['placed_at']} · INR {order_summary['total_inr']:.2f}_"
+        )
 
+    if orders:
+        choice = st.selectbox(
+            "Ask about an order",
+            options=[order_summary["order_id"] for order_summary in orders],
+            key="order_pick",
+        )
+        st.button(
+            "Ask about this order",
+            on_click=_ask_about_order,
+            args=(choice,),
+            use_container_width=True,
+        )
+
+    st.divider()
     session: Session = st.session_state.session
     if session.order_id:
         st.caption(f"Last order: {session.order_id} (policy as of {session.as_of})")
-
-    st.divider()
     if not os.environ.get("GROQ_API_KEY"):
         st.error("GROQ_API_KEY is not set in .env — the agent cannot call the model.")
     st.caption(
-        "Demo identity is chosen here, not typed by the model. "
-        "Orders are scoped to this customer in SQL."
+        "Orders are scoped to the signed-in customer in SQL; the model never "
+        "supplies the customer ID."
     )
 
+# --- chat ----------------------------------------------------------------
 st.title("Support assistant")
 st.caption(
     "Ask about an order or a store policy. Answers that rely on policy quote the "
@@ -181,6 +220,8 @@ else:
                         for line in message["trace"]:
                             st.code(line, language=None)
 
-question = st.chat_input("Ask about an order or a policy…")
+typed = st.chat_input("Ask about an order or a policy…")
+pending = st.session_state.pop("pending_question", None)
+question = typed or pending
 if question:
     _answer(question)
