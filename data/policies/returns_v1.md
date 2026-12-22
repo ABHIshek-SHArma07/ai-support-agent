@@ -2,7 +2,7 @@
 doc_id: returns
 version: 1
 effective_from: 2024-01-01
-effective_to: 2026-11-30
+effective_to: 2026-12-01
 title: Returns and refunds
 ---
 
