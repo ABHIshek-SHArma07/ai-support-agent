@@ -48,13 +48,17 @@ class FastEmbed(Embeddings):
 
 
 def to_document(clause: Clause) -> Document:
+    # Embed the clause title with the body: titles ("Return window for sale
+    # items", "General goods") carry the words customers ask with. The original
+    # body is kept in metadata so citation quotes are still checked against it.
     return Document(
-        page_content=clause.text,
+        page_content=f"{clause.title}. {clause.text}",
         metadata={
             "doc_id": clause.doc_id,
             "version": clause.version,
             "clause_id": clause.clause_id,
             "title": clause.title,
+            "text": clause.text,
             "effective_from": date_int(clause.effective_from),
             "effective_to": date_int(clause.effective_to) if clause.effective_to else OPEN_END,
         },

@@ -9,7 +9,7 @@ import pytest
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 
 import agent
-from retrieval import RetrievedClause
+from retrieval import TOP_K, RetrievedClause
 
 ASHA_ORDERS = {"1001", "1002", "1003", "1004", "1005", "1007", "1010", "1012", "1016"}
 CLAUSE_TEXT = (
@@ -152,7 +152,7 @@ def test_create_ticket_tool_creates_ticket_for_session_customer(temp_db):
 def test_search_policy_tool_uses_purchase_date_as_of(temp_db, monkeypatch):
     calls = []
 
-    def fake_search(query, as_of, k=4):
+    def fake_search(query, as_of, k=TOP_K):
         calls.append((query, as_of, k))
         return []
 
@@ -160,18 +160,18 @@ def test_search_policy_tool_uses_purchase_date_as_of(temp_db, monkeypatch):
     session = agent.new_session("CUST-001")
 
     _tool(session, "search_policy").invoke({"query": "return window"})
-    assert calls[-1] == ("return window", date.today().isoformat(), 4)
+    assert calls[-1] == ("return window", date.today().isoformat(), TOP_K)
 
     _tool(session, "get_order").invoke({"order_id": "1005"})
     _tool(session, "search_policy").invoke({"query": "return window"})
-    assert calls[-1] == ("return window", "2026-11-28", 4)
+    assert calls[-1] == ("return window", "2026-11-28", TOP_K)
 
 
 # --- agent loop: answers and citation guardrail -----------------------------
 
 
 def test_run_agent_answers_when_citations_verify(install_llm, monkeypatch):
-    monkeypatch.setattr(agent, "search_policy_fn", lambda query, as_of, k=4: [_clause()])
+    monkeypatch.setattr(agent, "search_policy_fn", lambda query, as_of, k=TOP_K: [_clause()])
     fake = install_llm(
         _ai(tool_calls=[_tool_call("search_policy", {"query": "return window"})]),
         _final_json(
@@ -198,7 +198,7 @@ def test_run_agent_answers_when_citations_verify(install_llm, monkeypatch):
 
 
 def test_run_agent_refuses_fabricated_citation(install_llm, monkeypatch, temp_db):
-    monkeypatch.setattr(agent, "search_policy_fn", lambda query, as_of, k=4: [_clause()])
+    monkeypatch.setattr(agent, "search_policy_fn", lambda query, as_of, k=TOP_K: [_clause()])
     install_llm(
         _ai(tool_calls=[_tool_call("search_policy", {"query": "return window"})]),
         _final_json(

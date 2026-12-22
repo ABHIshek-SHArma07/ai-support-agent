@@ -102,6 +102,13 @@ def test_normalize_folds_typography():
 # --- date-filtered retrieval (builds a temporary Chroma index) -------------
 
 
+class _IdentityReranker:
+    """Offline stand-in: equal scores keep embedding order (no model download)."""
+
+    def rerank(self, query, documents):
+        return [0.0 for _ in documents]
+
+
 @pytest.fixture(scope="module")
 def indexed_retrieval(tmp_path_factory):
     import ingest
@@ -111,6 +118,7 @@ def indexed_retrieval(tmp_path_factory):
     old_ingest = ingest.CHROMA_PATH
     old_retrieval = retrieval.CHROMA_PATH
     old_store = retrieval._store
+    old_reranker = retrieval._reranker
     ingest.CHROMA_PATH = chroma_dir
     try:
         try:
@@ -119,12 +127,46 @@ def indexed_retrieval(tmp_path_factory):
             pytest.skip(f"could not build temporary policy index: {exc}")
         retrieval.CHROMA_PATH = chroma_dir
         retrieval._store = None
+        retrieval._reranker = _IdentityReranker()
         yield retrieval
     finally:
         ingest.CHROMA_PATH = old_ingest
         retrieval.CHROMA_PATH = old_retrieval
         retrieval._store = old_store
+        retrieval._reranker = old_reranker
         shutil.rmtree(chroma_dir, ignore_errors=True)
+
+
+def test_ingest_embeds_title_with_body_and_keeps_body_for_quotes():
+    from ingest import to_document
+    from policies import load_policies
+
+    clause = next(
+        c
+        for c in load_policies()
+        if c.doc_id == "returns" and c.version == "2" and c.clause_id == "R-2"
+    )
+    document = to_document(clause)
+
+    assert document.page_content == f"{clause.title}. {clause.text}"
+    assert "return window for sale items" in document.page_content.casefold()
+    assert "items bought at a discount" in document.page_content.casefold()
+    assert document.metadata["text"] == clause.text
+    assert document.metadata["title"] == clause.title
+
+
+def test_clean_query_drops_order_references():
+    from retrieval import _clean_query
+
+    assert (
+        _clean_query("I received order 1001. Can I return the Ceramic Mug Set?")
+        == "I received. Can I return the Ceramic Mug Set?"
+    )
+    assert "1005" not in _clean_query("What about order #1005?")
+    assert "1016" not in _clean_query("What about order ID 1016?")
+    assert _clean_query("return policy") == "return policy"
+    # Fall back to the original if the query was only an order reference.
+    assert _clean_query("order 1001") == "order 1001"
 
 
 def test_search_policy_rejects_empty_query(indexed_retrieval):
@@ -189,3 +231,41 @@ def test_retrieved_quote_verifies_but_invented_quote_does_not(indexed_retrieval)
     )
     assert verify_citation(good, hits) is True
     assert verify_citation(bad, hits) is False
+
+
+def test_search_policy_default_returns_eight_reranked_clauses(indexed_retrieval):
+    hits = indexed_retrieval.search_policy("return policy", "2026-12-05")
+
+    assert len(hits) == indexed_retrieval.TOP_K == 8
+    assert all(hit.rerank_score == 0.0 for hit in hits)
+
+
+def test_search_policy_reranks_candidates_and_keeps_body_text(
+    indexed_retrieval, monkeypatch
+):
+    seen = {}
+
+    class PreferGeneralGoods:
+        def rerank(self, query, documents):
+            seen["query"] = query
+            seen["documents"] = list(documents)
+            return [5.0 if "General goods carry" in doc else 0.0 for doc in documents]
+
+    monkeypatch.setattr(indexed_retrieval, "_reranker", PreferGeneralGoods())
+    hits = indexed_retrieval.search_policy("warranty Yoga Mat", "2026-08-15")
+
+    assert seen["query"] == "warranty Yoga Mat"
+    assert len(seen["documents"]) == indexed_retrieval.RERANK_CANDIDATES == 16
+    assert any("General goods carry" in doc for doc in seen["documents"])
+    assert any(
+        doc.startswith("General goods. General goods carry")
+        for doc in seen["documents"]
+    )
+
+    assert len(hits) == 8
+    assert hits[0].clause_id == "W-1"
+    assert hits[0].doc_id == "warranty"
+    assert hits[0].rerank_score == 5.0
+    # Displayed/citable text is the clause body, without the embedded title.
+    assert hits[0].text.startswith("General goods carry")
+    assert all(hit.rerank_score == 0.0 for hit in hits[1:])

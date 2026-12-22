@@ -1,8 +1,10 @@
 """Policy retrieval tool and citation verification.
 
-``search_policy(query, as_of)`` returns the clauses in force on ``as_of``,
-ranked by embedding similarity. ``verify_citation`` checks that a quoted
-citation really appears in a clause retrieved in the same turn.
+``search_policy(query, as_of)`` returns the clauses in force on ``as_of``:
+embedding search fetches the top ``RERANK_CANDIDATES`` clauses, a local
+cross-encoder reranks them, and the top ``TOP_K`` are returned.
+``verify_citation`` checks that a quoted citation really appears in a clause
+retrieved in the same turn.
 
 Run directly for a demo::
 
@@ -11,19 +13,24 @@ Run directly for a demo::
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
+from fastembed.rerank.cross_encoder import TextCrossEncoder
 from langchain_chroma import Chroma
 
 from ingest import CHROMA_PATH, COLLECTION, FastEmbed, date_int
 
-TOP_K = 4
+TOP_K = 8
+RERANK_CANDIDATES = 16
+RERANK_MODEL = "Xenova/ms-marco-MiniLM-L-6-v2"
 MIN_QUOTE_CHARS = 20
 
 _store: Chroma | None = None
+_reranker: TextCrossEncoder | None = None
 
 
 def _get_store() -> Chroma:
@@ -37,6 +44,13 @@ def _get_store() -> Chroma:
     return _store
 
 
+def _get_reranker() -> TextCrossEncoder:
+    global _reranker
+    if _reranker is None:
+        _reranker = TextCrossEncoder(RERANK_MODEL)
+    return _reranker
+
+
 @dataclass(frozen=True)
 class RetrievedClause:
     chunk_id: str
@@ -48,6 +62,7 @@ class RetrievedClause:
     effective_from: int
     effective_to: int
     distance: float
+    rerank_score: float | None = None
 
 
 @dataclass(frozen=True)
@@ -69,22 +84,48 @@ def _to_clause(document, distance: float) -> RetrievedClause:
         version=meta["version"],
         clause_id=meta["clause_id"],
         title=meta["title"],
-        text=document.page_content,
+        # The indexed document text is "title. body"; keep the body for display
+        # and quote verification. Older indexes without metadata["text"] fall
+        # back to the stored document.
+        text=meta.get("text") or document.page_content,
         effective_from=meta["effective_from"],
         effective_to=meta["effective_to"],
         distance=float(distance),
     )
 
 
+_ORDER_REF_RE = re.compile(
+    r"\border\s*(?:id\s*)?(?:#\s*)?\d+\b", re.IGNORECASE
+)
+
+
+def _clean_query(query: str) -> str:
+    """Drop order references ("order 1001") from a policy search query.
+
+    Policy clauses never mention a specific order, and order numbers add noise
+    to the embedding/cross-encoder scores. The policy date comes from the order,
+    not from the query text.
+    """
+    cleaned = " ".join(_ORDER_REF_RE.sub(" ", query).split())
+    cleaned = re.sub(r"\s+([.,?!])", r"\1", cleaned)
+    return cleaned or query.strip()
+
+
 def search_policy(
     query: str, as_of: str | date, k: int = TOP_K
 ) -> list[RetrievedClause]:
-    """Top-k policy clauses in force on ``as_of`` for ``query``."""
+    """Top-k policy clauses in force on ``as_of`` for ``query``.
+
+    Embedding search fetches ``RERANK_CANDIDATES`` candidates; the local
+    cross-encoder reranks them by relevance to ``query`` and the top ``k`` are
+    returned.
+    """
     if not query.strip():
         raise ValueError("query must not be empty")
+    search_query = _clean_query(query)
     hits = _get_store().similarity_search_with_score(
-        query,
-        k=k,
+        search_query,
+        k=max(RERANK_CANDIDATES, k),
         filter={
             "$and": [
                 {"effective_from": {"$lte": _as_of_int(as_of)}},
@@ -92,7 +133,19 @@ def search_policy(
             ]
         },
     )
-    return [_to_clause(doc, score) for doc, score in hits]
+    clauses = [_to_clause(doc, score) for doc, score in hits]
+    if not clauses:
+        return []
+    scores = list(
+        _get_reranker().rerank(
+            search_query,
+            [f"{clause.title}. {clause.text}" for clause in clauses],
+        )
+    )
+    order = sorted(range(len(clauses)), key=lambda i: (-scores[i], i))
+    return [
+        replace(clauses[i], rerank_score=float(scores[i])) for i in order[:k]
+    ]
 
 
 _PUNCT_MAP = str.maketrans(
