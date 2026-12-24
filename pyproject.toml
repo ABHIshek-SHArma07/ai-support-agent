@@ -14,6 +14,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "pydantic>=2.9",
     "langchain-community>=0.4.2",
+    "pyyaml>=6.0",
 ]
 
 [dependency-groups]

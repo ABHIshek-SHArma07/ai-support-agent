@@ -3244,6 +3244,7 @@ dependencies = [
     { name = "langchain-groq" },
     { name = "pydantic" },
     { name = "python-dotenv" },
+    { name = "pyyaml" },
     { name = "streamlit" },
 ]
 
@@ -3263,6 +3264,7 @@ requires-dist = [
     { name = "langchain-groq", specifier = ">=0.2" },
     { name = "pydantic", specifier = ">=2.9" },
     { name = "python-dotenv", specifier = ">=1.0" },
+    { name = "pyyaml", specifier = ">=6.0" },
     { name = "streamlit", specifier = ">=1.40" },
 ]
 

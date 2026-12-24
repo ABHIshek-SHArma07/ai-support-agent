@@ -16,6 +16,7 @@ chroma_db/
 .chroma/
 data/index/
 data/chroma/
+evals/results/
 
 # Tooling
 .pytest_cache/
