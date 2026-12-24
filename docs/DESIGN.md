@@ -60,7 +60,7 @@ Policies live as Markdown files in `data/policies/` with front matter:
 doc_id: returns
 version: 1
 effective_from: 2024-01-01
-effective_to: 2026-11-30
+effective_to: 2026-12-01
 title: Returns and refunds
 ---
 ## R-1 Return window
@@ -72,9 +72,11 @@ You may return most items within 14 days of delivery.
   (up to the next heading) is that clause's body. Duplicate clause IDs are a
   load error.
 - Each clause is one chunk in Chroma with metadata `doc_id`, `version`,
-  `clause_id`, `title`, `effective_from`, `effective_to`. Dates are stored as
-  integers (`YYYYMMDD`); an open `effective_to` is stored as `99991231` because
-  Chroma metadata cannot hold `None`.
+  `clause_id`, `title`, `text` (the body, kept for citation checks),
+  `effective_from`, `effective_to`. The embedded document text is
+  `"<title>. <body>"` so query words like "sale items" or "general goods"
+  match. Dates are stored as integers (`YYYYMMDD`); an open `effective_to` is
+  stored as `99991231` because Chroma metadata cannot hold `None`.
 - Retrieval filters on the purchase date:
 
 ```
@@ -83,6 +85,11 @@ effective_from <= as_of AND effective_to > as_of
 
   `effective_to` is exclusive. An order placed on 2026-11-28 must retrieve the
   v1 clause, not v2 (which starts 2026-12-01).
+- Search fetches the top 16 embedding candidates, reranks them locally with a
+  FastEmbed cross-encoder (`Xenova/ms-marco-MiniLM-L-6-v2`, no API call) on
+  `<title>. <body>`, and returns the top 8 (`TOP_K = 8`). Order references
+  ("order 1001") are stripped from the search query because clauses never
+  mention orders.
 - `src/ingest.py` drops and rebuilds the `policies` collection on every run, so
   stale clauses do not survive a policy edit.
 - Current corpus: 39 clauses from 8 files across 7 documents (`returns` has v1
@@ -98,7 +105,7 @@ date.
 |---|---|---|---|
 | `list_my_orders` | none | session | all orders of the session customer, with items |
 | `get_order` | `order_id` | session | one owned order; sets `session.order_id` and `session.as_of = placed_at` |
-| `search_policy` | `query` | session date | top-4 (`TOP_K = 4`) clauses in force on `as_of` |
+| `search_policy` | `query` | session date | top-8 reranked clauses in force on `as_of` |
 | `create_ticket` | `reason`, `summary`, `order_id?` | session | insert into `tickets`; rejects a foreign `order_id` |
 
 A fifth tool, `json`, is bound for models that submit structured output via a
@@ -200,7 +207,7 @@ metric is poor, it is reported, not hidden.
 | Situation | Behavior |
 |---|---|
 | Order not found or not owned | tool returns `{"error": "order not found"}`; model should say so and offer a ticket |
-| No policy clause covers the question | prompt tells the model to say it can't confirm and offer a ticket; no similarity threshold is enforced (top-4 always returned) |
+| No policy clause covers the question | prompt tells the model to say it can't confirm and offer a ticket; no similarity threshold is enforced (top-8 always returned) |
 | Quote fails verification | fixed refusal message, status `refused`, no ticket opened automatically |
 | Final answer not valid JSON | auto-escalate: ticket with reason `agent_escalation` |
 | Tool timeout / max steps / model call error | auto-escalate: ticket + trace |
