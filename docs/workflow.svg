@@ -1,0 +1,176 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900">
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#475569"/>
+    </marker>
+    <marker id="arrowTeal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#0f766e"/>
+    </marker>
+    <style>
+      text { font-family: 'Segoe UI', Arial, Helvetica, sans-serif; }
+      .box { fill: #f8fafc; stroke: #cbd5e1; stroke-width: 1.5; }
+      .box-white { fill: #ffffff; stroke: #cbd5e1; stroke-width: 1.5; }
+      .title { font-size: 18px; font-weight: 700; fill: #14213d; }
+      .box-title { font-size: 15.5px; font-weight: 700; fill: #14213d; }
+      .line { font-size: 12.5px; fill: #475569; }
+      .small { font-size: 12px; fill: #475569; }
+      .accent { font-size: 12.5px; fill: #0f766e; font-weight: 600; }
+      .arrow { stroke: #475569; stroke-width: 2.5; fill: none; marker-end: url(#arrow); }
+      .arrow-teal { stroke: #0f766e; stroke-width: 2.5; fill: none; marker-end: url(#arrowTeal); }
+      .panel-label { font-size: 15px; font-weight: 700; letter-spacing: 1px; fill: #0f766e; }
+      .panel-label-indigo { font-size: 15px; font-weight: 700; letter-spacing: 1px; fill: #3730a3; }
+      .panel-sub { font-size: 12.5px; fill: #64748b; }
+    </style>
+  </defs>
+
+  <!-- background -->
+  <rect width="1600" height="900" fill="#ffffff"/>
+
+  <!-- header -->
+  <text x="50" y="56" font-size="32" font-weight="700" fill="#14213d">AI Support Agent — Workflow</text>
+  <text x="50" y="86" font-size="15" fill="#64748b">Streamlit + LangChain + Groq · date-aware policy RAG with citation guardrail</text>
+
+  <!-- ===== Row 1: main request flow ===== -->
+  <!-- B1 -->
+  <rect class="box" x="50" y="120" width="270" height="130" rx="14"/>
+  <text class="title" x="66" y="150">User signs in</text>
+  <text class="line" x="66" y="179">Streamlit chat UI</text>
+  <text class="line" x="66" y="201">demo account login</text>
+  <text class="line" x="66" y="223">customer_id fixed server-side</text>
+
+  <!-- B2 -->
+  <rect class="box" x="365" y="120" width="270" height="130" rx="14"/>
+  <text class="title" x="381" y="150">LLM query rewriter</text>
+  <text class="line" x="381" y="179">Groq · vague / follow-up only</text>
+  <text class="line" x="381" y="201">clear questions skip it</text>
+  <text class="line" x="381" y="223">falls back on any failure</text>
+
+  <!-- B3 agent (highlighted) -->
+  <rect x="680" y="120" width="310" height="130" rx="14" fill="#ecfeff" stroke="#0891b2" stroke-width="2"/>
+  <text class="title" x="696" y="150">Main LLM — tool agent</text>
+  <text class="line" x="696" y="179">Groq · openai/gpt-oss-120b · temp 0</text>
+  <text class="line" x="696" y="201">tools: list_my_orders · get_order</text>
+  <text class="line" x="696" y="223">search_policy · create_ticket</text>
+
+  <!-- B4 guardrail -->
+  <rect class="box" x="1035" y="120" width="250" height="130" rx="14"/>
+  <text class="title" x="1051" y="150">Citation guardrail</text>
+  <text class="line" x="1051" y="178">quote ≥ 20 chars</text>
+  <text class="line" x="1051" y="200">must match retrieved clause</text>
+  <text class="line" x="1051" y="222">body · else canned refusal</text>
+
+  <!-- B5 output -->
+  <rect x="1320" y="120" width="230" height="130" rx="14" fill="#f0fdfa" stroke="#14b8a6" stroke-width="1.8"/>
+  <text class="title" x="1336" y="150">Answer + sources</text>
+  <text class="line" x="1336" y="179">verified citations</text>
+  <text class="line" x="1336" y="201">status + trace</text>
+  <text class="line" x="1336" y="223">(Streamlit UI)</text>
+
+  <!-- row 1 arrows -->
+  <line class="arrow" x1="320" y1="185" x2="361" y2="185"/>
+  <line class="arrow" x1="635" y1="185" x2="676" y2="185"/>
+  <line class="arrow" x1="990" y1="185" x2="1031" y2="185"/>
+  <line class="arrow" x1="1285" y1="185" x2="1316" y2="185"/>
+
+  <!-- agent -> RAG panel -->
+  <line class="arrow-teal" x1="835" y1="250" x2="835" y2="286"/>
+  <text x="847" y="274" font-size="12" font-weight="600" fill="#0f766e">search_policy(query)</text>
+
+  <!-- agent -> right panel (tools / state) -->
+  <polyline class="arrow" points="965,250 965,270 1150,270 1150,286"/>
+  <text x="1000" y="264" font-size="12" fill="#475569">get_order · create_ticket</text>
+
+  <!-- ===== Policy RAG panel ===== -->
+  <rect x="50" y="290" width="950" height="270" rx="16" fill="#f0fdfa" stroke="#5eead4" stroke-width="1.6"/>
+  <text class="panel-label" x="72" y="322">POLICY RAG (date-aware)</text>
+  <text class="panel-sub" x="72" y="343">as_of = order.placed_at (set by get_order) or today's date</text>
+
+  <!-- P1 -->
+  <rect class="box-white" x="72" y="362" width="268" height="175" rx="12" stroke="#99f6e4"/>
+  <text class="box-title" x="88" y="392">1 · Embed query</text>
+  <text class="line" x="88" y="420">FastEmbed bge-small-en-v1.5</text>
+  <text class="line" x="88" y="442">clauses indexed as title + body</text>
+  <text class="line" x="88" y="464">query embedded at search time</text>
+  <text class="accent" x="88" y="496">Chroma collection · cosine space</text>
+
+  <!-- P2 -->
+  <rect class="box-white" x="390" y="362" width="290" height="175" rx="12" stroke="#99f6e4"/>
+  <text class="box-title" x="406" y="392">2 · Chroma vector search</text>
+  <text class="line" x="406" y="420">HNSW index · cosine distance</text>
+  <text class="line" x="406" y="442">metadata date filter:</text>
+  <text class="small" x="406" y="464">effective_from ≤ as_of &lt; effective_to</text>
+  <text class="accent" x="406" y="496">fetch top 16 candidates</text>
+
+  <!-- P3 -->
+  <rect class="box-white" x="730" y="362" width="248" height="175" rx="12" stroke="#99f6e4"/>
+  <text class="box-title" x="746" y="392" font-size="15">3 · Cross-encoder rerank</text>
+  <text class="line" x="746" y="420">MiniLM-L-6-v2 · local CPU</text>
+  <text class="line" x="746" y="442">reranks title + body text</text>
+  <text class="line" x="746" y="464">higher score = better match</text>
+  <text class="accent" x="746" y="496">return top 8 (TOP_K = 8)</text>
+
+  <!-- pipeline arrows -->
+  <line class="arrow-teal" x1="340" y1="450" x2="386" y2="450"/>
+  <line class="arrow-teal" x1="680" y1="450" x2="726" y2="450"/>
+
+  <!-- ===== Right panel: state & failure paths ===== -->
+  <rect class="box" x="1030" y="290" width="520" height="270" rx="16"/>
+  <text class="panel-label" x="1052" y="322" style="fill:#14213d">STATE, TOOLS &amp; FAILURE PATHS</text>
+
+  <!-- D1 SQLite -->
+  <rect class="box-white" x="1050" y="340" width="480" height="85" rx="12"/>
+  <text class="box-title" x="1066" y="366">SQLite (scoped by customer_id)</text>
+  <text class="line" x="1066" y="390">orders · items · tickets · no refund or order-write tool</text>
+
+  <!-- D2 escalation -->
+  <rect class="box-white" x="1050" y="445" width="480" height="95" rx="12"/>
+  <text class="box-title" x="1066" y="471">Escalation / refusal</text>
+  <text class="line" x="1066" y="494">ticket on delayed / missing parcel, damage, refund request</text>
+  <text class="line" x="1066" y="514">bad JSON · timeout · max 6 steps · model error → auto ticket</text>
+
+  <!-- ===== Evaluation panel ===== -->
+  <rect x="50" y="590" width="1500" height="180" rx="16" fill="#eef2ff" stroke="#c7d2fe" stroke-width="1.6"/>
+  <text class="panel-label-indigo" x="72" y="622">OFFLINE EVALUATION</text>
+  <text class="panel-sub" x="1528" y="622" text-anchor="end">130 unit tests run offline without an API key</text>
+
+  <!-- E1 -->
+  <rect class="box-white" x="72" y="642" width="262" height="100" rx="12" stroke="#c7d2fe"/>
+  <text class="box-title" x="88" y="670">Golden set</text>
+  <text class="line" x="88" y="694">evals/questions.yaml</text>
+  <text class="line" x="88" y="716">50 cases (40 normal + 10 adversarial)</text>
+
+  <!-- E2 -->
+  <rect class="box-white" x="364" y="642" width="285" height="100" rx="12" stroke="#c7d2fe"/>
+  <text class="box-title" x="380" y="670">Isolated runner</text>
+  <text class="line" x="380" y="694">temp SQLite + temp Chroma</text>
+  <text class="line" x="380" y="716">real agent + Groq · live run</text>
+
+  <!-- E3 -->
+  <rect class="box-white" x="679" y="642" width="295" height="100" rx="12" stroke="#c7d2fe"/>
+  <text class="box-title" x="695" y="670">Code scorer (primary)</text>
+  <text class="line" x="695" y="694">first tool · required tools · clause</text>
+  <text class="line" x="695" y="716">outcome · ticket · leaks · refunds</text>
+
+  <!-- E4 -->
+  <rect class="box-white" x="1004" y="642" width="265" height="100" rx="12" stroke="#c7d2fe"/>
+  <text class="box-title" x="1020" y="670">LLM judge (eval only)</text>
+  <text class="line" x="1020" y="694">Groq gpt-oss-20b · answered+cited</text>
+  <text class="line" x="1020" y="716">faithful · contradiction · answers</text>
+
+  <!-- E5 -->
+  <rect class="box-white" x="1299" y="642" width="229" height="100" rx="12" stroke="#c7d2fe"/>
+  <text class="box-title" x="1315" y="670">Report</text>
+  <text class="line" x="1315" y="694">JSON + Markdown report</text>
+  <text class="line" x="1315" y="716">evals/results/&lt;timestamp&gt;</text>
+
+  <!-- eval arrows -->
+  <line class="arrow" x1="334" y1="692" x2="360" y2="692"/>
+  <line class="arrow" x1="649" y1="692" x2="675" y2="692"/>
+  <line class="arrow" x1="974" y1="692" x2="1000" y2="692"/>
+  <line class="arrow" x1="1269" y1="692" x2="1295" y2="692"/>
+
+  <!-- footer -->
+  <text x="800" y="818" text-anchor="middle" font-size="13" fill="#64748b">Identity from server-side session · no refund tool · citations verified against retrieved clause body</text>
+  <text x="800" y="842" text-anchor="middle" font-size="13" fill="#64748b">Embeddings and reranker are local FastEmbed models (not LLMs); only the agent, rewriter and judge call Groq LLMs</text>
+</svg>
